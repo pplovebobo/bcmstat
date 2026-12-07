@@ -1,5 +1,14 @@
 # Changelog
 
+## Version 0.6.3 (07/12/2026)
+* Sec: Sync `VERSION` digest with the shipped script (0.6.2 release had a stale MD5, so integrity checks failed).
+* Sec: Switch update integrity checks from MD5 to SHA-256 (legacy 32-hex MD5 still accepted when reading old manifests).
+* Sec: Disable automatic self-update when running as root; use explicit `U`/`W` instead.
+* Sec: Write updates atomically (temp file + rename) and refuse to overwrite non-regular files.
+* Sec: Harden `install.sh` — `mktemp` instead of predictable `/tmp/bcmstat.sh`, HTTPS-only download, checksum verification before install, `set -euo pipefail`.
+* Sec: Validate `-i` network interface names; run `vcgencmd`/`vcdbg` via argv lists (no shell).
+* Chg: Download URL uses `raw.githubusercontent.com`; shebang prefers `python3`.
+
 ## Version 0.6.2 (18/11/2026)
 * Fix: Identify Compute Module 5 and Compute Module 5 Lite PCB revisions (board types 0x18 and 0x1A).
 

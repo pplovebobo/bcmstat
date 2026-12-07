@@ -47,16 +47,24 @@ xgd10
 ## 安裝方式
 
 ### 快速安裝 (建議)
-一行安裝腳本：
+先下載安裝腳本再執行（避免直接把遠端程式碼管線進 shell）：
 ```bash
-curl -sSL https://raw.githubusercontent.com/pplovebobo/bcmstat/master/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/pplovebobo/bcmstat/master/install.sh -o install.sh
+bash install.sh
 ```
+
+一行安裝（同一支腳本；建議先閱讀內容）：
+```bash
+curl -fsSL https://raw.githubusercontent.com/pplovebobo/bcmstat/master/install.sh | bash
+```
+
+`install.sh` 會依遠端 `VERSION` 檔的 SHA-256 校驗 `bcmstat.sh` 後才安裝。
 
 ### 手動安裝
 直接從 GitHub 倉庫安裝最新版本：
 ```bash
 # 下載腳本
-curl -Ls https://raw.githubusercontent.com/pplovebobo/bcmstat/master/bcmstat.sh -o ~/bcmstat.sh
+curl -fsSL https://raw.githubusercontent.com/pplovebobo/bcmstat/master/bcmstat.sh -o ~/bcmstat.sh
 chmod +x ~/bcmstat.sh
 
 # 以完整權限執行以獲得最佳效果
@@ -241,9 +249,13 @@ sudo usermod -a -G video $USER
 
 ## 版本資訊
 
-### 目前版本：0.6.2
+### 目前版本：0.6.3
 
 ### 最新更新內容 (2026年版本)
+
+#### v0.6.3 更新重點
+- 強化安裝／自動更新安全性：SHA-256 校驗、安全暫存檔、root 下不自動更新。
+- 修正先前 `VERSION` 摘要與實際檔案不同步的問題。
 
 #### v0.6.2 更新重點
 - 新增 CM5 與 CM5 Lite 的 PCB Revision 辨識，支援官方 Revision Code（Type 0x18、0x1A）。
