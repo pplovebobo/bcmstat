@@ -1,10 +1,10 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
 ################################################################################
 #
 #  Copyright (C) 2014 Neil MacLeod (bcmstat.sh@nmacleod.com)
-#  Updated (C) 2025 pplovebobo (https://github.com/pplovebobo/bcmstat)
+#  Updated (C) 2025-2026 pplovebobo (https://github.com/pplovebobo/bcmstat)
 #
 #  This Program is free software; you can redistribute it and/or modify
 #  it under the terms of the GNU General Public License as published by
@@ -46,8 +46,8 @@ if sys.version_info >= (3, 0):
 else:
   import urllib2
 
-GITHUB = "https://raw.github.com/pplovebobo/bcmstat/master"
-VERSION = "0.6.2"
+GITHUB = "https://raw.githubusercontent.com/pplovebobo/bcmstat/master"
+VERSION = "0.6.3"
 
 VCGENCMD = None
 VCDBGCMD = None
@@ -378,10 +378,13 @@ def printerr(msg, newLine=True):
 
 def runcommand(command, ignore_error=False):
   try:
+    # Prefer list argv when given; otherwise split on whitespace only.
+    # Never use shell=True — avoids injection if callers pass untrusted text.
+    cmd = command if isinstance(command, (list, tuple)) else command.split()
     if sys.version_info >= (3, 0):
-      return subprocess.check_output(command.split(" "), stderr=subprocess.STDOUT).decode("utf-8")[:-1]
+      return subprocess.check_output(cmd, stderr=subprocess.STDOUT).decode("utf-8")[:-1]
     else:
-      return subprocess.check_output(command.split(" "), stderr=subprocess.STDOUT)[:-1]
+      return subprocess.check_output(cmd, stderr=subprocess.STDOUT)[:-1]
   except subprocess.CalledProcessError as e:
     if ignore_error:
       return None
@@ -471,10 +474,12 @@ def find_vcgencmd_vcdbg():
 def vcgencmd(args, split=True):
   global VCGENCMD
   try:
+    arg_list = args if isinstance(args, (list, tuple)) else args.split()
+    cmd = [VCGENCMD] + list(arg_list)
     if split:
-      return grep("", runcommand("%s %s" % (VCGENCMD, args)), 1, split_char="=")
+      return grep("", runcommand(cmd), 1, split_char="=")
     else:
-      return runcommand("%s %s" % (VCGENCMD, args))
+      return runcommand(cmd)
   except Exception as e:
     if "Permission denied" in str(e):
       printerr("ERROR: Cannot access GPU. Please run with sudo:")
@@ -497,7 +502,9 @@ def vcgencmd_items(args, isInt=False):
 def vcdbg(args):
   global VCDBGCMD, SUDO
   try:
-    return runcommand("%s%s %s" % (SUDO, VCDBGCMD, args))
+    arg_list = args if isinstance(args, (list, tuple)) else args.split()
+    cmd = ([SUDO.strip()] if SUDO else []) + [VCDBGCMD] + list(arg_list)
+    return runcommand(cmd)
   except Exception as e:
     if "Permission denied" in str(e):
       printerr("ERROR: Cannot access GPU debug interface. Please run with sudo:")
@@ -1126,6 +1133,7 @@ def ShowHelp():
   print("U        Update to latest version if an update is available")
   print("W        Force update to latest version")
   print("C        Disable auto-update")
+  print("          (auto-update is also disabled when running as root)")
   print()
   print("Z        Ignore any default configuration")
   print()
@@ -1179,10 +1187,11 @@ def get_latest_version_ex(url, headers=None, checkerror=True):
     else:
       data = response.read()
 
-    items = data.replace("\n","").split(" ")
+    # VERSION format: "<version> <sha256>" (legacy "<version> <md5>" still accepted by length)
+    items = data.replace("\n", "").split()
 
-    if len(items) == 2:
-      ITEMS = items
+    if len(items) >= 2 and re.match(r"^[0-9]+(\.[0-9]+)*$", items[0]) and re.match(r"^[0-9a-fA-F]{32,128}$", items[1]):
+      ITEMS = (items[0], items[1].lower())
     else:
       if checkerror: printerr("Bogus data in get_latest_version_ex(): url [%s], data [%s]" % (url, data))
   except Exception as e:
@@ -1190,6 +1199,15 @@ def get_latest_version_ex(url, headers=None, checkerror=True):
 
   socket.setdefaulttimeout(GLOBAL_TIMEOUT)
   return ITEMS
+
+def _digest_matches(data, remote_hash):
+  """Verify download integrity. Prefer SHA-256; accept legacy MD5 (32 hex)."""
+  remote_hash = (remote_hash or "").lower()
+  if len(remote_hash) == 64:
+    return hashlib.sha256(data).hexdigest() == remote_hash
+  if len(remote_hash) == 32:
+    return hashlib.md5(data).hexdigest() == remote_hash
+  return False
 
 def downloadLatestVersion(args, autoupdate=False, forceupdate=False):
   global GITHUB, VERSION
@@ -1216,10 +1234,7 @@ def downloadLatestVersion(args, autoupdate=False, forceupdate=False):
     printerr("FATAL: Unable to download latest version, check internet and github.com are available.")
     return
 
-  digest = hashlib.md5()
-  digest.update(data)
-
-  if (digest.hexdigest() != remoteHash):
+  if not _digest_matches(data, remoteHash):
     if autoupdate: return False
     printerr("FATAL: Checksum of new version is incorrect, possibly corrupt download - abandoning update.")
     return
@@ -1231,24 +1246,52 @@ def downloadLatestVersion(args, autoupdate=False, forceupdate=False):
     printerr("FATAL: Might be updating version in git repository... Abandoning update!")
     return
 
+  # Refuse in-place overwrite of a non-regular or setuid/setgid file
+  if os.path.exists(path):
+    st_existing = os.stat(path)
+    if not os.path.isfile(path):
+      printerr("FATAL: Refusing to overwrite non-regular file: %s" % path)
+      return
+    if st_existing.st_mode & (0o4000 | 0o2000):
+      printerr("FATAL: Refusing to overwrite setuid/setgid file: %s" % path)
+      return
+
+  tmp_path = "%s.%s.tmp" % (path, os.getpid())
   try:
-    THISFILE = open(path, "wb")
-    THISFILE.write(data)
-    THISFILE.close()
-  except:
+    # Atomic replace: exclusive create beside target, then rename over it
+    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "wb") as tmpf:
+      tmpf.write(data)
+      tmpf.flush()
+      os.fsync(tmpf.fileno())
+    mode = 0o755
+    if os.path.exists(path):
+      mode = os.stat(path).st_mode & 0o777
+    os.chmod(tmp_path, mode)
+    os.rename(tmp_path, path)
+  except Exception as e:
+    try:
+      if os.path.exists(tmp_path):
+        os.remove(tmp_path)
+    except Exception:
+      pass
     if autoupdate:
       printout("NOTICE - A new version (v%s) of this script is available." % remoteVersion)
       printout("NOTICE - Use the \"U\" option to apply update.")
     else:
-      printerr("FATAL: Unable to update current file, check you have write access")
+      printerr("FATAL: Unable to update current file, check you have write access (%s)" % e)
     return False
 
   printout("Successfully updated from v%s to v%s" % (VERSION, remoteVersion))
   return True
 
 def autoUpdate(args):
+  # Never auto-update when running as root — a compromised download would
+  # immediately replace a privileged executable. Use explicit U/W instead.
+  if hasattr(os, "geteuid") and os.geteuid() == 0:
+    return
   if downloadLatestVersion(args, autoupdate=True):
-    argv = sys.argv
+    argv = list(sys.argv)
     argv.append("C")
     os.execl(sys.executable, sys.executable, *argv)
 
@@ -1355,6 +1398,10 @@ def main(args):
       QEVERY = int(a2)
 
     elif a1 == "i":
+      # IFNAMSIZ is 16 (incl. NUL); only allow safe interface name characters
+      if not a2 or not re.match(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}$", a2):
+        printerr("Invalid network interface name: [%s]" % a2)
+        sys.exit(2)
       INTERFACE = a2
 
     elif a1 == "o":

@@ -5,12 +5,13 @@ bcmstat
 
 Advanced Raspberry Pi command line monitoring tool with comprehensive hardware support:
 
-**Latest release: v0.6.2**
+**Latest release: v0.6.3**
 
 This release includes:
+* Security hardening for install/update paths (checksum verification, safer temp files, no root auto-update).
 * Corrected available-memory reporting using Linux `MemAvailable`, with a fallback for older kernels.
 * Fixed memory delta/accumulation monitoring when GPU relocation statistics are unavailable.
-* Added Raspberry Pi 500 hardware identification (BCM2712), and corrected related Pi 4/Pi 5/Compute Module model mappings.
+* Added Raspberry Pi 500 / CM5 / CM5 Lite hardware identification.
 
 **Supported Hardware:**
 * Raspberry Pi 1, 2, 3, 4, 5, and Pi5+
@@ -57,16 +58,24 @@ xgd10
 ## Installation
 
 ### Quick Install (Recommended)
-One-line installation script:
+Download the installer, then run it (avoids piping remote code straight into a shell):
 ```bash
-curl -sSL https://raw.githubusercontent.com/pplovebobo/bcmstat/master/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/pplovebobo/bcmstat/master/install.sh -o install.sh
+bash install.sh
 ```
+
+One-liner (same script; review it first if you prefer):
+```bash
+curl -fsSL https://raw.githubusercontent.com/pplovebobo/bcmstat/master/install.sh | bash
+```
+
+`install.sh` verifies the SHA-256 of `bcmstat.sh` against the remote `VERSION` file before installing.
 
 ### Manual Installation
 To install the latest version directly from this GitHub repository:
 ```bash
 # Download the script
-curl -Ls https://raw.githubusercontent.com/pplovebobo/bcmstat/master/bcmstat.sh -o ~/bcmstat.sh
+curl -fsSL https://raw.githubusercontent.com/pplovebobo/bcmstat/master/bcmstat.sh -o ~/bcmstat.sh
 chmod +x ~/bcmstat.sh
 
 # Run with full privileges for best results
